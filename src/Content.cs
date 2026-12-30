@@ -216,6 +216,9 @@ static class TextHook
         ["building.24.effect"] = ("Дає один дирижабль. Він висаджує солдатів просто на суходіл ворожого острова. Сторожові вежі та замок поблизу збивають частину десанту.",
             "Provides one airship. It lands soldiers directly on the land of an enemy island. Guard towers and the castle nearby shoot down part of the landing party."),
         ["building.24.lore"] = ("Мури й береги більше не захист.", "Walls and shores are no longer a defence."),
+        ["aviation.update.title"] = ("Дирижаблі оновлено", "Airships updated"),
+        ["aviation.update.details"] = ("Завантажено версію {version}.\nПерезапустіть гру.",
+            "Version {version} is downloaded.\nPlease restart the game."),
         ["technology.22.name"] = ("Повітроплавання", "Aeronautics"),
         ["technology.22.description"] = ("Дозволяє будувати причал дирижаблів.", "Allows building the airship mooring."),
     };
@@ -226,10 +229,10 @@ static class TextHook
         try
         {
             string key = __instance.key;
-            if (key == null || !(key.StartsWith("building.24.", StringComparison.Ordinal) || key.StartsWith("technology.22.", StringComparison.Ordinal))) return true;
+            if (key == null || !(key.StartsWith("aviation.", StringComparison.Ordinal) || key.StartsWith("building.24.", StringComparison.Ordinal) || key.StartsWith("technology.22.", StringComparison.Ordinal))) return true;
             if (!Texts.TryGetValue(key, out var text)) return true;
             string language = Core.Texts.Language ?? "";
-            __result = language.StartsWith("uk", StringComparison.OrdinalIgnoreCase) ? text.uk : text.en;
+            __result = (language.StartsWith("uk", StringComparison.OrdinalIgnoreCase) ? text.uk : text.en).Replace("{version}", Updater.NewVersion);
             return false;
         }
         catch (Exception e) { Plugin.Report("text", e); return true; }

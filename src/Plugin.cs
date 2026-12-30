@@ -8,11 +8,11 @@ using Core = DiceModders.ModCore.ModCore;
 
 namespace Aviation;
 
-[BepInPlugin(Id, "Dice Aviation", "1.2.0")]
+[BepInPlugin(Id, "Dice Aviation", Number)]
 [BepInDependency("DiceModders.ModCore")]
 public sealed class Plugin : BasePlugin
 {
-    public const string Id = "dicekingdoms.aviation";
+    public const string Id = "dicekingdoms.aviation", Number = "1.3.0";
     internal static ManualLogSource L;
     static readonly HashSet<string> Reported = new();
 
@@ -21,18 +21,21 @@ public sealed class Plugin : BasePlugin
         L = Log;
         // Affects the match, so ModCore makes sure that everybody in the lobby has the mod.
         var on = Core.Mods.Switch(Config, true, true, "Airship mooring: a building that lands soldiers on enemy islands by air.");
+        var update = Config.Bind("General", "AutoUpdate", true, "Download new versions of this mod from its GitHub page when the game starts. They are used after a restart.");
+        Updater.Start(update.Value);
         if (!on.IsOn) { Log.LogInfo("Switched off in the config."); return; }
         var harmony = new Harmony(Id);
         int ok = 0, bad = 0;
         foreach (var type in new[] { typeof(TypesHook), typeof(BuildingNetHook), typeof(TechHook), typeof(TechLookupHook), typeof(TechNetHook), typeof(TreeDependencyHook), typeof(TreeViewHook),
             typeof(BuildMenuHook), typeof(PreloadHook), typeof(TextHook), typeof(GroundHook), typeof(ShoreHook), typeof(DeploymentHook), typeof(PlanningHook), typeof(SelectHook),
             typeof(PreviewHook), typeof(PlanHook), typeof(PrepareHook), typeof(DockVisualHook), typeof(ShipPrefabHook), typeof(SailToHook), typeof(SailPathHook), typeof(ShipUpdateHook),
-            typeof(CombatInitHook), typeof(StepDeploymentHook), typeof(PaceHook), typeof(CrossingHook), typeof(WaitHook), typeof(ClockHook), typeof(ReturnHook), typeof(LeaveShipHook), typeof(BoardShipHook), typeof(UnitStepHook), typeof(SeatHook), typeof(RenewHook) })
+            typeof(CombatInitHook), typeof(StepDeploymentHook), typeof(PaceHook), typeof(CrossingHook), typeof(WaitHook), typeof(ClockHook), typeof(ReturnHook), typeof(LeaveShipHook), typeof(BoardShipHook), typeof(UnitStepHook), typeof(SeatHook), typeof(RenewHook), typeof(ReportHook) })
         {
             try { harmony.CreateClassProcessor(type).Patch(); ok++; }
             catch (Exception e) { bad++; Log.LogError(type.Name + " not installed: " + e); }
         }
         try { Debark.Install(); ok++; } catch (Exception e) { bad++; Log.LogError("Landing not installed: " + e); }
+        AddComponent<Clock>();
         Core.Civilizations.WhenGameDataLoaded(() => Try("visuals", Visuals.Build));
         Log.LogInfo($"Hooks installed: {ok}, failed: {bad}.");
     }

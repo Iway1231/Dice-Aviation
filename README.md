@@ -11,6 +11,8 @@
 - **Десант на суходіл** — дирижабль сідає просто на острові ворога, воїни сходять трапом, а після бою повертаються.
 - **Протидія** — вежі поблизу збивають частину десанту, але не більше половини: замок 1 воїна, сторожова вежа 2, покращена 3.
 
+Хід завершується лише тоді, коли дирижаблі повернулися на причал.
+
 | Раса | Дослідження відкривається після |
 |---|---|
 | Європа | берегового табору |
@@ -28,6 +30,10 @@
 3. Запустіть гру.
 
 У спільній грі мод однакової версії потрібен **усім гравцям**. Вимкнути його можна в `BepInEx/config/dicekingdoms.aviation.cfg`.
+
+## Оновлення
+
+Під час запуску мод перевіряє, чи є тут новіша версія, сам завантажує її та просить перезапустити гру. Файл приймається лише зі збігом контрольної суми з [`release/version.json`](release/version.json). Вимкнути: `AutoUpdate = false` у налаштуваннях мода. Копії з менеджера модів оновлює сам менеджер.
 
 ## Як атакувати
 
@@ -47,4 +53,4 @@ dotnet build src -c Release -p:GameDir="шлях/до/Dice-Kingdoms"
 
 ---
 
-**English:** adds an airship mooring, its own research and troop landings by air to Dice Kingdoms. Requires BepInEx 6 (IL2CPP) and ModCore 1.3.1; every player in the lobby needs the same version. Unofficial fan mod, contains no game files.
+**English:** adds an airship mooring, its own research and troop landings by air to Dice Kingdoms. Requires BepInEx 6 (IL2CPP) and ModCore 1.3.1; every player in the lobby needs the same version. The mod updates itself from this repository at start-up; set `AutoUpdate = false` to turn that off. Unofficial fan mod, contains no game files.

@@ -113,7 +113,7 @@ internal sealed class Flight
 [HarmonyPatch(typeof(ShipVisual), nameof(ShipVisual.SailTo))]
 static class SailToHook
 {
-    static void Prefix(ShipVisual __instance, ref float3 destinationPosition, float3 destinationForward)
+    static void Prefix(ShipVisual __instance, ref float3 destinationPosition, float3 destinationForward, float duration)
     {
         try
         {
@@ -121,7 +121,7 @@ static class SailToHook
             var dock = __instance.positionAtDock;
             var to = destinationPosition;
             bool home = (new Vector3(to.x, to.y, to.z) - new Vector3(dock.x, dock.y, dock.z)).sqrMagnitude < 0.01f;
-            if (!home) destinationPosition.y = to.y += Visuals.Hover;
+            if (home) Homecoming.Expect(Time.time + duration); else destinationPosition.y = to.y += Visuals.Hover;
             Flight.Begin(__instance, new Vector3(to.x, to.y, to.z), new Vector3(destinationForward.x, destinationForward.y, destinationForward.z), home);
         }
         catch (Exception e) { Plugin.Report("flight", e); }
