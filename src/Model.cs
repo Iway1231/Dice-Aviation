@@ -5,7 +5,7 @@ using System.Numerics;
 namespace Aviation;
 
 // Colours are resolved to cells of the game's own palette when the mesh is created.
-public enum Paint { Team, Cloth, Wood, DarkWood, Stone, Metal, Gold }
+public enum Paint { Team, Cloth, Wood, DarkWood, Stone, Metal, Gold, Burnt }
 
 // Plain geometry without any game calls, so the shapes can be checked outside the game.
 public sealed class Shape
@@ -48,6 +48,31 @@ public sealed class Shape
                 c[e * 4 + i] = centre + new Vector3((i is 0 or 3 ? -h.X : h.X) * s, e == 0 ? -h.Y : h.Y, (i < 2 ? -h.Z : h.Z) * s);
             }
         Hull(c, paint);
+    }
+
+    // Another shape in one single colour, moved into place.
+    public void Add(Shape other, Matrix4x4 place, Paint paint)
+    {
+        int at = Points.Count;
+        foreach (var p in other.Points) { Points.Add(Vector3.Transform(p, place)); Paints.Add(paint); }
+        foreach (int i in other.Triangles) Triangles.Add(at + i);
+    }
+
+    // A plain ball without hoops and ropes.
+    public void Hull(Vector3 centre, float radius, float half, int around, int along, Paint paint)
+    {
+        Vector3 At(int i, int j)
+        {
+            double u = Math.PI * i / along, v = 2 * Math.PI * (j + (i % 2) * 0.5) / around;
+            float r = radius * (float)Math.Sin(u);
+            return centre + new Vector3(r * (float)Math.Cos(v), r * (float)Math.Sin(v), -half * (float)Math.Cos(u));
+        }
+        for (int i = 0; i < along; i++)
+            for (int j = 0; j < around; j++)
+            {
+                if (i > 0) Face(centre, paint, At(i, j), At(i, j + 1), At(i + 1, j));
+                if (i < along - 1) Face(centre, paint, At(i + 1, j), At(i + 1, j + 1), At(i, j + 1));
+            }
     }
 
     // Four corners in one plane, given some thickness.
@@ -109,11 +134,11 @@ public static class Shapes
 
     // Forward is +Z. The game's ships have their centre half a tile to the left of their origin.
     // Parts meet edge to edge; nothing shares a surface with another part, or it would flicker in the game.
-    public static Shape Airship()
+    public static Shape Airship(bool wreck = false)
     {
         var s = new Shape { Offset = new Vector3(-0.5f, 0, 0) };
-        s.Hull(HullCentre, HullRadius, HullHalf, 16, 12);
-        foreach (var (dx, dy) in new[] { (1f, 0f), (-1f, 0f), (0f, 1f), (0f, -1f) }) // tail fins: cloth in a frame
+        if (!wreck) s.Hull(HullCentre, HullRadius, HullHalf, 16, 12);
+        if (!wreck) foreach (var (dx, dy) in new[] { (1f, 0f), (-1f, 0f), (0f, 1f), (0f, -1f) }) // tail fins: cloth in a frame
         {
             Vector3 P(float r, float z) => HullCentre + new Vector3(dx * r, dy * r, z);
             Vector3 On(float z) => P(RadiusAt(z) * 0.95f, z); // just under the cloth
@@ -149,7 +174,7 @@ public static class Shapes
                 starts.Add(new Vector3(k * 0.5f, 0.44f, z));
                 ends.Add(HullCentre + new Vector3(k * r * (float)Math.Cos(down), -r * (float)Math.Sin(down), z));
             }
-            for (int i = 0; i < 5; i++) s.Beam(starts[i], ends[i], 0.035f, Paint.DarkWood);
+            for (int i = 0; i < 5; i++) s.Beam(starts[i], wreck ? Vector3.Lerp(starts[i], ends[i], 0.2f + (i * 2 + k + 1) % 5 * 0.09f) : ends[i], 0.035f, Paint.DarkWood);
 
             foreach (float z in new[] { -0.6f, 0f, 0.6f }) // sandbags hang free of the side
             {
@@ -193,6 +218,52 @@ public static class Shapes
 
     public const float DeckHeight = 1.9f;
     public const float MooredAt = DeckHeight + 0.19f; // the keel just above the deck
+
+    // The game shows a destroyed building as itself, burnt to one dark colour. So this is the same tower, with the bare
+    // gondola lying askew on its deck: the balloon has burnt away and the ropes are torn.
+    public static Shape Ruin()
+    {
+        var s = new Shape();
+        s.Add(Tower(), Matrix4x4.Identity, Paint.Burnt);
+        var middle = new Vector3(-0.5f, 0f, 0f); // the gondola's, seen from its own origin
+        s.Add(Airship(true), Matrix4x4.CreateTranslation(-middle) * Matrix4x4.CreateRotationZ(0.16f) * Matrix4x4.CreateRotationX(-0.07f) * Matrix4x4.CreateRotationY(0.22f)
+            * Matrix4x4.CreateTranslation(-0.5f, DeckHeight + 0.24f, -0.5f), Paint.Burnt);
+        return s;
+    }
+
+    // A rough ball, for fire and smoke.
+    public static Shape Puff(Paint paint)
+    {
+        var s = new Shape();
+        s.Hull(Vector3.Zero, 0.5f, 0.5f, 6, 4, paint);
+        return s;
+    }
+
+    public static Shape Scrap(Paint paint)
+    {
+        var s = new Shape();
+        s.Sheet(new Vector3(-0.2f, 0, -0.16f), new Vector3(0.18f, 0.05f, -0.2f), new Vector3(0.22f, 0, 0.14f), new Vector3(-0.14f, -0.04f, 0.2f), 0.02f, paint);
+        return s;
+    }
+
+    // The bare gondola around its own middle, burning.
+    public static Shape Wreck()
+    {
+        var s = new Shape();
+        s.Add(Airship(true), Matrix4x4.CreateTranslation(0.5f, -0.2f, 0), Paint.Burnt);
+        return s;
+    }
+
+    // Points along +Z, its middle at the origin.
+    public static Shape Arrow()
+    {
+        var s = new Shape();
+        s.Box(Vector3.Zero, new Vector3(0.035f, 0.035f, 0.5f), Paint.Wood);
+        s.Beam(new Vector3(0, 0, 0.25f), new Vector3(0, 0, 0.36f), 0.075f, Paint.Metal);
+        s.Box(new Vector3(0, 0, -0.2f), new Vector3(0.14f, 0.012f, 0.12f), Paint.Cloth);
+        s.Box(new Vector3(0, 0, -0.2f), new Vector3(0.012f, 0.14f, 0.12f), Paint.Cloth);
+        return s;
+    }
 
     // Mooring tower on 2x2 tiles, drawn around the middle of its footprint.
     public static Shape Tower()

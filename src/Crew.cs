@@ -53,6 +53,7 @@ internal static class Crew
     // Figures are used again by the game: one that starts anew is no longer the soldier we know.
     public static void Renewed(UnitVisual unit)
     {
+        Gone.Remove(unit.Pointer);
         if (!Men.TryGetValue(unit.Pointer, out var m)) return;
         if (m.Fresh) m.Fresh = false; else Men.Remove(unit.Pointer);
     }
@@ -70,6 +71,17 @@ internal static class Crew
         m.Home = true; m.Seat = Place(n); m.Start = 0f;
         if (m.Zone == Zone.Free) m.Zone = Zone.Ground;
     }
+
+    // Shot down during the flight: he has fallen already and must not be seen falling again at the landing place.
+    static readonly HashSet<IntPtr> Gone = new();
+    public static void Vanish(UnitVisual unit)
+    {
+        if (unit == null) return;
+        Men.Remove(unit.Pointer);
+        Gone.Add(unit.Pointer);
+        unit.transform.position = new Vector3(0, -60f, 0);
+    }
+    public static bool FallsUnseen(UnitVisual unit) => Gone.Remove(unit.Pointer);
 
     // After the game has placed the soldier for this frame.
     public static void InFight(UnitVisual unit)
@@ -238,5 +250,14 @@ static class RenewHook
     static void Prefix(UnitVisual __instance)
     {
         try { Crew.Renewed(__instance); } catch (Exception e) { Plugin.Report("soldiers", e); }
+    }
+}
+
+[HarmonyPatch(typeof(UnitVisual), nameof(UnitVisual.OnDie))]
+static class FallHook
+{
+    static bool Prefix(UnitVisual __instance)
+    {
+        try { return !Crew.FallsUnseen(__instance); } catch (Exception e) { Plugin.Report("fall", e); return true; }
     }
 }

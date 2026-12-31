@@ -17,6 +17,7 @@ internal static class Visuals
     const string DockName = "aviation-mooring";
     public const float Hover = 0.7f; // ships move at the sea's level, half a metre below the ground
     public static ShipVisual Airship;
+    public static GameObject Arrow;
 
     public static void Build()
     {
@@ -53,10 +54,27 @@ internal static class Visuals
         Hide(dock.gameObject);
         var holder = dock.visual != null ? dock.visual : dock.transform;
         Model(holder, dock.transform, "mooring", Shapes.Tower(), material, cells);
+        // Shown by the game instead of the building when its health is gone.
+        if (dock.damagedVisual != null) Model(dock.damagedVisual, dock.transform, "mooring-ruin", Shapes.Ruin(), material, cells);
         var moored = UnityEngine.Object.Instantiate(ship, holder);
         moored.name = ShipName;
         moored.transform.position = dock.transform.TransformPoint(new Vector3(0, Shapes.MooredAt, -0.5f));
         moored.transform.rotation = dock.transform.rotation;
+
+        var quiver = new GameObject("aviation-arrow");
+        quiver.SetActive(false);
+        UnityEngine.Object.DontDestroyOnLoad(quiver);
+        Model(quiver.transform, quiver.transform, "arrow", Shapes.Arrow(), material, cells);
+        Arrow = quiver;
+        foreach (var (name, shape) in new[] { ("fire", Shapes.Puff(Paint.Gold)), ("flame", Shapes.Puff(Paint.Wood)), ("smoke", Shapes.Puff(Paint.Burnt)), ("wreck", Shapes.Wreck()),
+            ("scrap-team", Shapes.Scrap(Paint.Team)), ("scrap-cloth", Shapes.Scrap(Paint.Cloth)), ("scrap-wood", Shapes.Scrap(Paint.DarkWood)) })
+        {
+            var part = new GameObject("aviation-" + name);
+            part.SetActive(false);
+            UnityEngine.Object.DontDestroyOnLoad(part);
+            Model(part.transform, part.transform, name, shape, material, cells);
+            Debris.Kinds[name] = part;
+        }
 
         var type = types.Get(Content.Mooring);
         type.visualPrefab = dock;
@@ -104,6 +122,7 @@ internal static class Visuals
         {
             [Paint.Cloth] = new(0.93f, 0.87f, 0.73f), [Paint.Wood] = new(0.59f, 0.38f, 0.22f), [Paint.DarkWood] = new(0.36f, 0.23f, 0.13f),
             [Paint.Stone] = new(0.6f, 0.6f, 0.6f), [Paint.Metal] = new(0.4f, 0.42f, 0.46f), [Paint.Gold] = new(0.85f, 0.66f, 0.27f),
+            [Paint.Burnt] = new(0.13f, 0.12f, 0.17f),
         };
         var result = new Dictionary<Paint, Vector2>();
         foreach (var paint in want.Keys) result[paint] = new Vector2(0.0625f, 0.1875f);
@@ -221,7 +240,11 @@ static class PrepareHook
 {
     public static bool Active;
     static void Prefix() { Active = true; Landing.Prefab = false; }
-    static void Postfix() { Active = false; Landing.Prefab = false; }
+    static void Postfix(CombatData data)
+    {
+        Active = false; Landing.Prefab = false;
+        Plugin.Try("tower fire", () => Flak.Prepare(data));
+    }
 }
 
 [HarmonyPatch(typeof(IslandGrid), nameof(IslandGrid.GetBuildingVisual))]

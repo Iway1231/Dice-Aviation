@@ -60,10 +60,20 @@ internal static unsafe class Landing
         var parts = new Layer(components, 8);
         long part = parts.Long(target.x, target.y), home = buildings.Long(target.x, target.y);
 
-        bool Free(int x, int y) => ground.Has(x, y) && Passable(ground.Int(x, y)) && !buildings.Bool(x, y) && !ships.Bool(x, y);
+        var nature = new Layer(Raw.Ptr(grid, 0x128), 8); // a flag, then the kind
+        bool clear = true; // asks for open ground, not only for a place without buildings
+
+        bool Free(int x, int y) => ground.Has(x, y) && Passable(ground.Int(x, y)) && !buildings.Bool(x, y) && !ships.Bool(x, y) && !(clear && Blocked(x, y));
+        bool Blocked(int x, int y)
+        {
+            if (ground.Int(x, y) == 5) return true; // the meteorite itself
+            if (!nature.Bool(x, y)) return false;
+            return (NatureTile)(int)(nature.Long(x, y) >> 32) is NatureTile.TREE or NatureTile.ROCK or NatureTile.SCORCHED_EARTH or NatureTile.LAVA;
+        }
         bool Touches(int x, int y) => (home & 0xff) != 0 && buildings.Has(x, y) && buildings.Long(x, y) == home;
         bool Reaches(int x, int y) => parts.Long(x, y) == part || Touches(x + 1, y) || Touches(x - 1, y) || Touches(x, y + 1) || Touches(x, y - 1);
-        int Best(int px, int py, out int orientation)
+        // An airship takes 2 by 3 tiles, and all of them have to be free.
+        int Best(int px, int py, int needed, out int orientation)
         {
             int best = 0; orientation = 0;
             if (!Free(px, py)) return 0;
@@ -77,7 +87,7 @@ internal static unsafe class Landing
                     if (Free(x, y)) { free++; if (c < 2) reach |= Reaches(x, y); }
                     else if (c < 2) { reach = false; free = 0; break; }
                 }
-                if (!reach) continue;
+                if (!reach || free < needed) continue;
                 int score = free * 4; // room for the soldiers first, then room in front of the ramp
                 for (int cx = -1; cx <= 0; cx++) if (Free(px + cx * _x[o].x + 2 * _y[o].x, py + cx * _x[o].y + 2 * _y[o].y)) score++;
                 if (score > best) { best = score; orientation = o; }
@@ -86,15 +96,22 @@ internal static unsafe class Landing
         }
 
         result = At(wanted, 0);
-        if (Best(wanted.x, wanted.y, out int turn) > 0) { result = At(wanted, turn); return true; }
+        if (Best(wanted.x, wanted.y, Cells.Length, out int turn) > 0) { result = At(wanted, turn); return true; }
         if (!search) return false;
+        // The host has to land what was planned, also when another airship has taken the place meanwhile:
+        // the nearest free 2 by 3, and only if the island has none, a place among trees and rocks, then a tighter one.
         int nearest = int.MaxValue;
-        for (int y = 0; y < ground.H; y++)
-            for (int x = 0; x < ground.W; x++)
-            {
-                int dx = x - wanted.x, dy = y - wanted.y, d = dx * dx + dy * dy;
-                if (d < nearest && Best(x, y, out turn) > 0) { nearest = d; result = At(new int2 { x = x, y = y }, turn); }
-            }
+        foreach (var (needed, open) in new[] { (Cells.Length, true), (Cells.Length, false), (2, false) })
+        {
+            clear = open;
+            for (int y = 0; y < ground.H; y++)
+                for (int x = 0; x < ground.W; x++)
+                {
+                    int dx = x - wanted.x, dy = y - wanted.y, d = dx * dx + dy * dy;
+                    if (d < nearest && Best(x, y, needed, out turn) > 0) { nearest = d; result = At(new int2 { x = x, y = y }, turn); }
+                }
+            if (nearest != int.MaxValue) break;
+        }
         return nearest != int.MaxValue;
     }
 

@@ -12,7 +12,7 @@ namespace Aviation;
 [BepInDependency("DiceModders.ModCore")]
 public sealed class Plugin : BasePlugin
 {
-    public const string Id = "dicekingdoms.aviation", Number = "1.3.0";
+    public const string Id = "dicekingdoms.aviation", Number = "1.4.0";
     internal static ManualLogSource L;
     static readonly HashSet<string> Reported = new();
 
@@ -29,7 +29,7 @@ public sealed class Plugin : BasePlugin
         foreach (var type in new[] { typeof(TypesHook), typeof(BuildingNetHook), typeof(TechHook), typeof(TechLookupHook), typeof(TechNetHook), typeof(TreeDependencyHook), typeof(TreeViewHook),
             typeof(BuildMenuHook), typeof(PreloadHook), typeof(TextHook), typeof(GroundHook), typeof(ShoreHook), typeof(DeploymentHook), typeof(PlanningHook), typeof(SelectHook),
             typeof(PreviewHook), typeof(PlanHook), typeof(PrepareHook), typeof(DockVisualHook), typeof(ShipPrefabHook), typeof(SailToHook), typeof(SailPathHook), typeof(ShipUpdateHook),
-            typeof(CombatInitHook), typeof(StepDeploymentHook), typeof(PaceHook), typeof(CrossingHook), typeof(WaitHook), typeof(ClockHook), typeof(ReturnHook), typeof(LeaveShipHook), typeof(BoardShipHook), typeof(UnitStepHook), typeof(SeatHook), typeof(RenewHook), typeof(ReportHook) })
+            typeof(CombatInitHook), typeof(StepDeploymentHook), typeof(PaceHook), typeof(CrossingHook), typeof(WaitHook), typeof(ClockHook), typeof(ReturnHook), typeof(LeaveShipHook), typeof(BoardShipHook), typeof(UnitStepHook), typeof(SeatHook), typeof(RenewHook), typeof(ReportHook), typeof(StrengthHook), typeof(FallHook) })
         {
             try { harmony.CreateClassProcessor(type).Patch(); ok++; }
             catch (Exception e) { bad++; Log.LogError(type.Name + " not installed: " + e); }

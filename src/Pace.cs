@@ -59,5 +59,5 @@ static class ClockHook
 [HarmonyPatch(typeof(ShipVisual), nameof(ShipVisual.SailBack))]
 static class ReturnHook
 {
-    static void Prefix(ShipVisual __instance, ref float duration) { if (Visuals.IsAirship(__instance)) duration = duration * Pace.Return + Pace.Boarding; }
+    static void Prefix(ShipVisual __instance, ref float duration) { if (Visuals.IsAirship(__instance)) duration = Flak.IsDown(__instance) ? 0.5f : duration * Pace.Return + Pace.Boarding; }
 }

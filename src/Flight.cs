@@ -20,7 +20,8 @@ internal sealed class Flight
     Vector3 _from, _to;                    // centre of the hull at both ends
     Quaternion _fromTurn, _course, _toTurn;
     Vector3 _rest;                         // where the ship itself hangs after landing
-    bool _hovers;
+    bool _hovers, _started;
+    float _height, _begun;                 // airships that fly together keep to different heights
     float _spin, _phase;
     Transform _propeller, _ramp;
     float _wait, _open;                    // seconds on the ground before take-off; the ramp's angle
@@ -37,9 +38,29 @@ internal sealed class Flight
         f._course = way.sqrMagnitude > 0.01f ? Quaternion.LookRotation(way, Vector3.up) : f._toTurn;
         f._rest = destination;
         f._hovers = !home;
+        f._started = false;
+        f._begun = Time.time;
+        int lane = 0;
+        foreach (var other in All.Values) if (other != f && Time.time - other._begun < 3f) lane++;
+        f._height = Climb + lane % 3 * 3.2f;
+        if (!home && ship.hideParent != null) ship.hideParent.SetActive(true); // the one before may have been shot down
         f._wait = home ? Pace.Boarding : 0f;
         if (!home) f._open = 0f;
         f._phase = way.x + way.z; // several airships do not sway in step
+    }
+
+    public enum Way { Waiting, Flying, Over }
+
+    // The way to the enemy, and which part of it is done. The game starts a crossing a few frames after it is ordered.
+    public static Way Outbound(ShipVisual ship, out float part)
+    {
+        part = 0f;
+        var p = ship.Pointer;
+        if (!All.TryGetValue(p, out var f) || !f._hovers) return Way.Over;
+        if (!Raw.Bool(p, 0x90)) return f._started ? Way.Over : Way.Waiting;
+        float start = Raw.Float(p, 0xa8), end = Raw.Float(p, 0xac);
+        part = end > start ? Mathf.Clamp01((Time.time - start) / (end - start)) : 1f;
+        return Way.Flying;
     }
 
     static Transform Find(Transform root, string name)
@@ -74,6 +95,7 @@ internal sealed class Flight
         bool open = !flying && f._hovers, leaves = false;
         if (flying)
         {
+            f._started = true;
             float start = Raw.Float(p, 0xa8), end = Raw.Float(p, 0xac);
             float left = Time.time - start - f._wait;
             float t = Mathf.Clamp01(left / Mathf.Max(0.1f, end - start - f._wait));
@@ -104,7 +126,7 @@ internal sealed class Flight
         turn *= Quaternion.Euler(free * (Mathf.Clamp(push * 0.9f, -6f, 6f) + 1.2f * Mathf.Sin(now * 1.3f)), 0, free * 2.2f * Mathf.Sin(now * 0.9f));
 
         var middle = Vector3.Lerp(_from, _to, way);
-        middle.y += up * Climb + free * 0.1f * Mathf.Sin(now * 1.6f);
+        middle.y += up * _height + free * 0.1f * Mathf.Sin(now * 1.6f);
         ship.rotation = turn;
         ship.position = middle - turn * Middle;
     }
@@ -121,7 +143,7 @@ static class SailToHook
             var dock = __instance.positionAtDock;
             var to = destinationPosition;
             bool home = (new Vector3(to.x, to.y, to.z) - new Vector3(dock.x, dock.y, dock.z)).sqrMagnitude < 0.01f;
-            if (home) Homecoming.Expect(Time.time + duration); else destinationPosition.y = to.y += Visuals.Hover;
+            if (home) { if (!Flak.IsDown(__instance)) Homecoming.Expect(Time.time + duration); } else destinationPosition.y = to.y += Visuals.Hover;
             Flight.Begin(__instance, new Vector3(to.x, to.y, to.z), new Vector3(destinationForward.x, destinationForward.y, destinationForward.z), home);
         }
         catch (Exception e) { Plugin.Report("flight", e); }
