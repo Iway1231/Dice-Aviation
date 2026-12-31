@@ -16,6 +16,7 @@ internal static class Counter
     public const int Damage = 10, Health = 120, Armoured = 180;
     const int Reload = 48;                          // a tower shoots again after this way over the island (sixteenths of a tile)
     const int AtShore = 4, PerTile = 1;             // the most hits by towers: this many, and more for every tile over the island
+    public const int HitsPerSoldier = 2;            // every second arrow fells a soldier
     const int SoldiersPerArrow = 2, MostArrows = 4; // the home guard, at the landing place
     const int GuardRemain = 40;                     // how far from landing the home guard starts to shoot
 
@@ -34,7 +35,7 @@ internal static class Counter
         public float Inland => (Length - Shore) / 16f;
         // An airship that falls takes everybody with it.
         public int Most => Troops / (Plated ? 4 : 2);
-        public int Losses => Down ? Troops : Math.Min(Hits.Count, Most);
+        public int Losses => Down ? Troops : Math.Min(Hits.Count / HitsPerSoldier, Most);
     }
     static readonly Dictionary<(IntPtr grid, IntPtr deployment), Raid> Raids = new();
 

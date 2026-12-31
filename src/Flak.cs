@@ -21,7 +21,7 @@ internal static class Flak
 
     sealed class Target
     {
-        public ShipVisual Ship; public IntPtr Deployment; public int Troops, Health, Full, Keep; public bool Falls;
+        public ShipVisual Ship; public IntPtr Deployment; public int Troops, Health, Full, Keep, Taken; public bool Falls;
         public float Until, Next, Smoke; public readonly List<Shot> Shots = new();
     }
 
@@ -104,7 +104,7 @@ internal static class Flak
                 if (s.Arrow != null) UnityEngine.Object.Destroy(s.Arrow.gameObject);
                 t.Shots.RemoveAt(i--);
                 t.Health -= Counter.Damage;
-                if (t.Ship.unitVisuals.Count > t.Keep) Drop(t, aim - s.From);
+                if (++t.Taken % Counter.HitsPerSoldier == 0 && t.Ship.unitVisuals.Count > t.Keep) Drop(t, aim - s.From);
                 Debris.Puff("fire", aim, 0.35f, 0.25f);
                 continue;
             }

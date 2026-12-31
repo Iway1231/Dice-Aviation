@@ -247,16 +247,18 @@ static class PreviewHook { static void Postfix(CombatInterface __instance) => Pl
 [HarmonyPatch(typeof(CombatInterface), nameof(CombatInterface.OnPlanAttack))]
 static class PlanHook
 {
-    static void Prefix(CombatData attacker, CombatData.AttackPlan plan, out (bool, bool, bool) __state)
+    static void Prefix(CombatData attacker, CombatData.AttackPlan plan, CombatInterface __instance, out (bool, bool, bool, int) __state)
     {
-        __state = (Landing.Airship, Landing.Planning, Landing.Prefab);
+        int shown = 0;
+        Plugin.Try("plans", () => shown = __instance.shipPreviews.Count);
+        __state = (Landing.Airship, Landing.Planning, Landing.Prefab, shown);
         Landing.Airship = Landing.Planning = Landing.Prefab = false;
         Plugin.Try("plan", () => Landing.Airship = Landing.Prefab = Landing.IsMooring(attacker.Owner.Island, plan.sourceDock.value));
     }
-    static void Postfix(CombatInterface __instance, CombatData attacker, (bool, bool, bool) __state)
+    static void Postfix(CombatInterface __instance, CombatData attacker, (bool, bool, bool, int) __state)
     {
-        Plugin.Try("planned look", () => { var all = __instance.shipPreviews; for (int i = 0; i < all.Count; i++) { Previews.Lift(all[i]); if (Landing.Prefab && i == all.Count - 1) Armour.Of(all[i], attacker.Owner); } });
-        (Landing.Airship, Landing.Planning, Landing.Prefab) = __state;
+        Plugin.Try("planned look", () => { var all = __instance.shipPreviews; for (int i = 0; i < all.Count; i++) { Previews.Lift(all[i]); if (Landing.Prefab && i == all.Count - 1 && all.Count > __state.Item4) Armour.Of(all[i], attacker.Owner); } });
+        (Landing.Airship, Landing.Planning, Landing.Prefab, _) = __state;
     }
 }
 

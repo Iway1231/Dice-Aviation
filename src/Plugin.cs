@@ -12,7 +12,7 @@ namespace Aviation;
 [BepInDependency("DiceModders.ModCore")]
 public sealed class Plugin : BasePlugin
 {
-    public const string Id = "dicekingdoms.aviation", Number = "1.6.0";
+    public const string Id = "dicekingdoms.aviation", Number = "1.6.1";
     internal static ManualLogSource L;
     static readonly HashSet<string> Reported = new();
 
