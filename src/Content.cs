@@ -14,9 +14,13 @@ internal static class Content
 {
     public const BuildingTypeName Mooring = (BuildingTypeName)24;
     public const TechnologyName Research = (TechnologyName)22;
-    public const int Books = 60;
+    public const TechnologyName Plating = (TechnologyName)23;
+    public const int Books = 60, PlatingBooks = 80;
 
     public static BuildingTypes Types;
+    public static ShipCapacityTechnology Armour;
+
+    public static bool Plated(Player owner) => Armour != null && owner != null && owner.Island != null && owner.Island.statistics != null && owner.Island.statistics.IsTechnologyLearnt(Armour);
 
     public static void AddBuilding(BuildingTypes types)
     {
@@ -68,6 +72,19 @@ internal static class Content
             techs.valuesByName[Research] = tech;
             Plugin.L.LogInfo($"Research added as technology {old.Length}, {Books} books.");
         }
+        if (!techs.valuesByName.ContainsKey(Plating))
+        {
+            // A second "ship hold" research that adds nothing to the hold: the game treats it like any other upgrade, and
+            // what it does for airships is decided in Counter.
+            Armour = new ShipCapacityTechnology { name = Plating, cost = new ResourceAmount { culture = PlatingBooks }, addedFactor = 0, icon = techs.shipHoldOptimization.icon };
+            var old = techs.Values;
+            var all = new Il2CppReferenceArray<Technology>(old.Length + 1);
+            for (int i = 0; i < old.Length; i++) all[i] = old[i];
+            all[old.Length] = Armour;
+            techs._Values_k__BackingField = all;
+            techs.valuesByName[Plating] = Armour;
+            Plugin.L.LogInfo($"Armour added as technology {old.Length}, {PlatingBooks} books.");
+        }
         var trees = techs.techTrees;
         if (trees != null) for (int i = 0; i < trees.Length; i++) AddToTree(trees[i]);
     }
@@ -87,8 +104,12 @@ internal static class Content
 
     static readonly HashSet<IntPtr> Done = new();
 
-    static bool Placed(TechTree.Slot[] list, int mine)
+    static bool Ours(TechnologyName name) => name is Research or Plating;
+
+    static bool Placed(TechTree.Slot[] list, TechnologyName name)
     {
+        int mine = Array.FindIndex(list, s => s.technology == name);
+        if (mine < 0) return false;
         var at = list[mine].position;
         bool linked = false;
         for (int i = 0; i < list.Length; i++)
@@ -96,77 +117,89 @@ internal static class Content
             if (i == mine) continue;
             if (list[i].position.x == at.x && list[i].position.y == at.y) return false;
             var links = list[i].links;
-            for (int k = 0; links != null && k < links.Length; k++) if (links[k].toTechnology == Research) linked |= links[k].toSlot == mine;
+            for (int k = 0; links != null && k < links.Length; k++) if (links[k].toTechnology == name) linked |= links[k].toSlot == mine;
         }
         return linked;
     }
 
-    static void DropLink(TechTree.Slot slot)
+    static void DropLinks(TechTree.Slot slot)
     {
         var links = slot.links;
         if (links == null) return;
         var keep = new List<TechTree.Slot.Link>();
-        for (int k = 0; k < links.Length; k++) if (links[k].toTechnology != Research) keep.Add(links[k]);
+        for (int k = 0; k < links.Length; k++) if (!Ours(links[k].toTechnology)) keep.Add(links[k]);
         if (keep.Count != links.Length) slot.links = new Il2CppStructArray<TechTree.Slot.Link>(keep.ToArray());
+    }
+
+    static bool Free(List<TechTree.Slot> list, int x, int y)
+    {
+        if (x > 10 || y < 0 || y > 4) return false;
+        foreach (var s in list) if (s.position.x == x && s.position.y == y) return false;
+        return true;
+    }
+
+    // A new cell that needs the one at "parent".
+    static void Grow(List<TechTree.Slot> list, int parent, TechnologyName name, string label, int x, int y)
+    {
+        var above = list[parent];
+        var before = above.links;
+        int count = before == null ? 0 : before.Length;
+        var links = new Il2CppStructArray<TechTree.Slot.Link>(count + 1);
+        for (int i = 0; i < count; i++) links[i] = before[i];
+        links[count] = new TechTree.Slot.Link { toTechnology = name, toSlot = list.Count };
+        above.links = links;
+        list.Add(new TechTree.Slot { name = label, technology = name, position = new int2 { x = x, y = y }, links = new Il2CppStructArray<TechTree.Slot.Link>(0) });
     }
 
     public static void AddToTree(TechTree tree)
     {
-        if (tree == null || tree.slots == null) return;
+        if (tree == null || tree.slots == null || tree.slots.Length == 0) return;
         var slots = tree.slots;
-        int n = slots.Length;
-        var list = new TechTree.Slot[n];
-        int mine = -1;
-        for (int i = 0; i < n; i++) { list[i] = slots[i]; if (list[i].technology == Research) mine = i; }
-        if (mine >= 0)
-        {
-            if (Placed(list, mine) || mine != n - 1) return;
-            // Another mod has laid the tree out anew (Japan does): take the cell out and find a place again.
-            n--;
-            Array.Resize(ref list, n);
-            for (int i = 0; i < n; i++) DropLink(list[i]);
-        }
+        var now = new TechTree.Slot[slots.Length];
+        for (int i = 0; i < now.Length; i++) now[i] = slots[i];
+        if (Done.Contains(tree.Pointer) && Array.Exists(now, s => s.technology == Research) || Placed(now, Research) && Placed(now, Plating)) return;
         var techs = tree.technologies;
-        if (n == 0 || techs == null || techs.rituals == null) return;
+        if (techs == null || techs.rituals == null) return;
 
-        bool Free(int2 p)
-        {
-            if (p.x > 10) return false;
-            foreach (var s in list) if (s.position.x == p.x && s.position.y == p.y) return false;
-            return true;
-        }
-        int2 Right(TechTree.Slot s) => new int2 { x = s.position.x + 2, y = s.position.y };
+        // Start from the tree without our cells: another mod may have laid it out anew (Japan does).
+        int n = now.Length;
+        while (n > 0 && Ours(now[n - 1].technology)) n--;
+        for (int i = 0; i < n; i++) if (Ours(now[i].technology)) return; // moved by somebody else, leave it
+        var list = new List<TechTree.Slot>();
+        for (int i = 0; i < n; i++) { DropLinks(now[i]); list.Add(now[i]); }
 
         int civ = (int)tree.Civilization, parent = -1;
         var wanted = ParentFor(techs, civ);
-        if (wanted != null) for (int i = 0; i < n; i++) if (list[i].technology == wanted.Value && Free(Right(list[i]))) { parent = i; break; }
+        if (wanted != null) for (int i = 0; i < n; i++) if (list[i].technology == wanted.Value && Free(list, list[i].position.x + 2, list[i].position.y)) { parent = i; break; }
         if (parent < 0)
         {
             var fit = new List<int>();
             for (int i = 0; i < n; i++)
             {
-                var t = list[i].technology;
-                if (list[i].position.x >= 2 && Free(Right(list[i])) && t != techs.rituals.name && t != techs.warlocks.name && t != techs.unlockWonder.name) fit.Add(i);
+                var kind = list[i].technology;
+                if (list[i].position.x >= 2 && Free(list, list[i].position.x + 2, list[i].position.y) && kind != techs.rituals.name && kind != techs.warlocks.name && kind != techs.unlockWonder.name) fit.Add(i);
             }
             if (fit.Count == 0) { if (Done.Add(tree.Pointer)) Plugin.L.LogWarning($"No free place in the tree of civilization {civ}."); return; }
             parent = fit[(civ & 0x7fffffff) % fit.Count];
         }
+        Grow(list, parent, Research, "Airship mooring", list[parent].position.x + 2, list[parent].position.y);
 
-        var above = list[parent];
-        var slot = new TechTree.Slot { name = "Airship mooring", technology = Research, position = Right(above), links = new Il2CppStructArray<TechTree.Slot.Link>(0) };
-        var before = above.links;
-        int count = before == null ? 0 : before.Length;
-        var links = new Il2CppStructArray<TechTree.Slot.Link>(count + 1);
-        for (int i = 0; i < count; i++) links[i] = before[i];
-        links[count] = new TechTree.Slot.Link { toTechnology = Research, toSlot = n };
-        above.links = links;
-        var grown = new Il2CppReferenceArray<TechTree.Slot>(n + 1);
-        for (int i = 0; i < n; i++) grown[i] = i == parent ? above : list[i];
-        grown[n] = slot;
+        var from = list[n].position;
+        string plated = "none";
+        foreach (var (dx, dy) in new[] { (2, 0), (2, 1), (2, -1), (2, 2), (2, -2), (0, 1), (0, -1), (2, 3), (2, -3) })
+            if (Free(list, from.x + dx, from.y + dy))
+            {
+                Grow(list, n, Plating, "Airship armour", from.x + dx, from.y + dy);
+                plated = $"{from.x + dx},{from.y + dy}";
+                break;
+            }
+        if (plated == "none") Done.Add(tree.Pointer);
+
+        var grown = new Il2CppReferenceArray<TechTree.Slot>(list.Count);
+        for (int i = 0; i < list.Count; i++) grown[i] = list[i];
         tree.slots = grown;
         tree.dependencies?.Clear(); // the game fills it again when asked; it must never be null
-        var check = tree.slots[n];
-        Plugin.L.LogInfo($"Civilization {civ}: research after {above.technology}, cell {check.position.x},{check.position.y}, technology {(int)check.technology}, parent links {tree.slots[parent].links.Length}.");
+        Plugin.L.LogInfo($"Civilization {civ}: airships after {list[parent].technology} at {from.x},{from.y}, armour at {plated}, {tree.slots.Length} cells.");
     }
 }
 
@@ -213,13 +246,16 @@ static class TextHook
     static readonly Dictionary<string, (string uk, string en)> Texts = new()
     {
         ["building.24.name"] = ("Причал дирижаблів", "Airship mooring"),
-        ["building.24.effect"] = ("Дирижабль висаджує десант на суходіл. Міцність 60, вежі можуть його збити.",
-            "Its airship lands troops on enemy land. It has 60 health, towers can shoot it down."),
+        ["building.24.effect"] = ("Дирижабль висаджує десант на суходіл. Вежі можуть його збити.",
+            "Its airship lands troops on enemy land. Towers can shoot it down."),
         ["building.24.lore"] = ("Мури більше не захист.", "Walls are no defence."),
         ["aviation.update.title"] = ("Дирижаблі оновлено", "Airships updated"),
         ["aviation.update.details"] = ("Завантажено версію {version}.\nПерезапустіть гру.",
             "Version {version} is downloaded.\nPlease restart the game."),
         ["technology.22.name"] = ("Повітроплавання", "Aeronautics"),
+        ["technology.23.name"] = ("Броньовані дирижаблі", "Armoured airships"),
+        ["technology.23.description"] = ("Міцність дирижаблів зростає зі 120 до 180. Від стріл гине не більше чверті десанту замість половини.",
+            "Airships get 180 health instead of 120. Arrows fell at most a quarter of the landing party instead of a half."),
         ["technology.22.description"] = ("Дозволяє будувати причал дирижаблів.", "Allows building the airship mooring."),
     };
 
@@ -229,7 +265,7 @@ static class TextHook
         try
         {
             string key = __instance.key;
-            if (key == null || !(key.StartsWith("aviation.", StringComparison.Ordinal) || key.StartsWith("building.24.", StringComparison.Ordinal) || key.StartsWith("technology.22.", StringComparison.Ordinal))) return true;
+            if (key == null || !(key.StartsWith("aviation.", StringComparison.Ordinal) || key.StartsWith("building.24.", StringComparison.Ordinal) || key.StartsWith("technology.22.", StringComparison.Ordinal) || key.StartsWith("technology.23.", StringComparison.Ordinal))) return true;
             if (!Texts.TryGetValue(key, out var text)) return true;
             string language = Core.Texts.Language ?? "";
             __result = (language.StartsWith("uk", StringComparison.OrdinalIgnoreCase) ? text.uk : text.en).Replace("{version}", Updater.NewVersion);

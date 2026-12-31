@@ -231,6 +231,35 @@ public static class Shapes
         return s;
     }
 
+    // Steel plates over the hull's sides and nose, shields along the gondola.
+    public static Shape Armour()
+    {
+        var s = new Shape { Offset = new Vector3(-0.5f, 0, 0) };
+        Vector3 On(double i, double j, float lift)
+        {
+            double u = Math.PI * i / 12, v = 2 * Math.PI * (j + 0.5) / 16;
+            float r = HullRadius * (float)Math.Pow(Math.Sin(u), 0.72) + lift;
+            return HullCentre + new Vector3(r * (float)Math.Cos(v), r * (float)Math.Sin(v), -(HullHalf + lift) * (float)Math.Cos(u));
+        }
+        const float up = 0.045f; const double gap = 0.09;
+        // Around the lower half, where the arrows come from.
+        for (int j = 8; j < 15; j++)
+            for (int i = 2; i < 10; i++)
+            {
+                if (i is 5 or 6 || i < 5 && j == 11) continue; // the coloured band and the lower fin stay free
+                s.Sheet(On(i + gap, j + gap / 2, up), On(i + 1 - gap, j + gap / 2, up), On(i + 1 - gap, j + 1 - gap / 2, up), On(i + gap, j + 1 - gap / 2, up), 0.03f, Paint.Stone);
+            }
+        for (int j = 0; j < 16; j++) // nose cap
+            s.Sheet(On(10.1, j + 0.03, up), On(11.05, j + 0.03, up), On(11.05, j + 0.97, up), On(10.1, j + 0.97, up), 0.03f, Paint.Stone);
+        foreach (int k in new[] { -1, 1 })
+            foreach (float z in new[] { -0.82f, -0.3f, 0.3f, 0.82f })
+            {
+                s.Box(new Vector3(k * 0.585f, 0.3f, z), new Vector3(0.035f, 0.32f, 0.3f), Paint.Stone);
+                s.Box(new Vector3(k * 0.61f, 0.3f, z), new Vector3(0.03f, 0.1f, 0.1f), Paint.Gold);
+            }
+        return s;
+    }
+
     // A rough ball, for fire and smoke.
     public static Shape Puff(Paint paint)
     {

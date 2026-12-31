@@ -165,6 +165,6 @@ static class ShipUpdateHook
 {
     static void Postfix(ShipVisual __instance)
     {
-        try { Flight.Frame(__instance); } catch (Exception e) { Plugin.Report("flight frame", e); }
+        try { Armour.Frame(__instance); Flight.Frame(__instance); } catch (Exception e) { Plugin.Report("flight frame", e); }
     }
 }

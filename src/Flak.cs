@@ -21,7 +21,7 @@ internal static class Flak
 
     sealed class Target
     {
-        public ShipVisual Ship; public IntPtr Deployment; public int Troops, Health = Counter.Health, Keep; public bool Falls;
+        public ShipVisual Ship; public IntPtr Deployment; public int Troops, Health, Full, Keep; public bool Falls;
         public float Until, Next, Smoke; public readonly List<Shot> Shots = new();
     }
 
@@ -34,25 +34,19 @@ internal static class Flak
     public static void Prepare(CombatData data)
     {
         var island = data.Island;
-        var list = data.Deployments;
-        for (int i = 0; i < list.Count; i++)
+        var all = new List<Deployment>();
+        for (int i = 0; i < data.Deployments.Count; i++) all.Add(data.Deployments[i]);
+        foreach (var r in Counter.Plan(island, all))
         {
-            var d = list[i];
-            if (!Counter.IsRaid(d, island)) continue;
+            var d = r.Deployment;
             Fallen.Remove(d.Pointer);
             var ship = d.ShipVisual;
             if (ship == null || !Visuals.IsAirship(ship)) continue;
             Downed.Remove(ship.Pointer);
-            int troops = Counter.Troops(d);
-            var guns = Counter.Guns(island, d);
-            var target = new Target { Ship = ship, Deployment = d.Pointer, Troops = troops, Falls = Counter.Down(guns), Until = Time.time + 40f };
-            target.Keep = troops - troops / 2;
-            int most = Counter.Health / Counter.Damage;
-            // The towers take turns; an airship that is falling needs no more arrows.
-            for (int round = 0; round < 3; round++)
-                foreach (var g in guns)
-                    if (g.Shots > round && target.Shots.Count < most)
-                        target.Shots.Add(new Shot { Range = g.Range / 16f, From = island.grid.transform.TransformPoint(new Vector3(g.X / 16f, Mathf.Max(1f, g.Height), g.Y / 16f)) });
+            Armour.Of(ship, d.Owner);
+            var target = new Target { Ship = ship, Deployment = d.Pointer, Troops = r.Troops, Falls = r.Down, Health = r.Health, Full = r.Health, Keep = r.Troops - r.Most, Until = Time.time + 40f };
+            foreach (var g in r.Hits)
+                target.Shots.Add(new Shot { Range = g.Range / 16f, From = island.grid.transform.TransformPoint(new Vector3(g.X / 16f, Mathf.Max(1f, g.Height), g.Y / 16f)) });
             if (target.Shots.Count > 0) Targets.Add(target);
         }
     }
@@ -92,7 +86,7 @@ internal static class Flak
                 float dx = aim.x - s.From.x, dz = aim.z - s.From.z;
                 bool near = dx * dx + dz * dz <= s.Range * s.Range && part > 0.15f;
                 if (Time.time < t.Next || !near && part < 0.78f || part > 0.92f) continue;
-                t.Next = Time.time + 0.18f;
+                t.Next = Time.time + 0.11f;
                 s.Launch = Time.time;
                 s.Last = s.From;
                 if (Visuals.Arrow != null)
@@ -120,7 +114,7 @@ internal static class Flak
             s.Arrow.rotation = Quaternion.LookRotation(ahead.sqrMagnitude > 1e-6f ? ahead : aim - s.From, Vector3.up);
             s.Last = at;
         }
-        if (t.Health <= Counter.Health / 2 && Time.time > t.Smoke) // badly hit: it trails smoke
+        if (t.Health <= t.Full / 2 && Time.time > t.Smoke) // badly hit: it trails smoke
         {
             t.Smoke = Time.time + 0.12f;
             Debris.Puff("smoke", ship.TransformPoint(new Vector3(-0.5f + Random.Range(-0.3f, 0.3f), 1.9f, -1.1f)), Random.Range(0.3f, 0.5f), 0.9f);

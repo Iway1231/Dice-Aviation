@@ -51,6 +51,7 @@ public sealed class Clock : MonoBehaviour
     void Update()
     {
         try { Homecoming.Frame(); } catch (Exception e) { Plugin.Report("return of the airship", e); }
+        try { Visuals.ArmourIcon(); } catch (Exception e) { Plugin.Report("armour icon", e); }
         try { Flak.Frame(); } catch (Exception e) { Plugin.Report("arrows", e); }
         try { Updater.Frame(); } catch (Exception e) { Plugin.Report("update message", e); }
     }

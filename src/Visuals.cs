@@ -42,6 +42,7 @@ internal static class Visuals
         var propeller = Model(body, ship.transform, Flight.PropellerName, Shapes.Propeller(), material, cells);
         var hub = Shapes.PropellerHub;
         propeller.position = ship.transform.TransformPoint(new Vector3(hub.X, hub.Y, hub.Z));
+        Model(body, ship.transform, Armour.PartName, Shapes.Armour(), material, cells).gameObject.SetActive(false);
         var ramp = Model(body, ship.transform, Flight.RampName, Shapes.Ramp(), material, cells);
         var hinge = Shapes.RampHinge;
         ramp.position = ship.transform.TransformPoint(new Vector3(hinge.X, hinge.Y, hinge.Z));
@@ -81,6 +82,7 @@ internal static class Visuals
         Airship = ship;
         Plugin.L.LogInfo("Mooring and airship models are ready.");
         Plugin.Try("icons", () => Icons(dock));
+
     }
 
     static void Hide(GameObject root)
@@ -157,6 +159,28 @@ internal static class Visuals
         return result;
     }
 
+    static bool _armourDrawn;
+
+    // The game may load its technologies after the buildings, so this waits for both.
+    public static void ArmourIcon()
+    {
+        var tech = Content.Armour;
+        var ship = Airship;
+        if (_armourDrawn || tech == null || ship == null || tech.icon == null) return;
+        _armourDrawn = true;
+        var model = Prefabs.Copy(ship.gameObject, "aviation-armour-icon");
+        foreach (var t in model.GetComponentsInChildren<Transform>(true)) if (t.name == Armour.PartName) t.gameObject.SetActive(true);
+        var size = tech.icon.rect;
+        IconRenderer.PlayerColours("Aviation armour", model, IconView.Building, Mathf.RoundToInt(size.width), Mathf.RoundToInt(size.height), sprites => Plugin.Try("armour icon ready", () =>
+        {
+            var s = sprites[Math.Min(1, sprites.Length - 1)];
+            string like = tech.icon.name;
+            s.name = "aviation-armour";
+            TextSprites.AddLike("Aviation Armour Text", new List<TextSprites.Entry> { new(s.name, like, () => Sprites.ReadableCopy(s)) }, IconRenderer.CacheKey("Aviation armour"));
+            tech.icon = s;
+        }));
+    }
+
     static void Icons(BuildingVisual dock)
     {
         var old = dock.icons;
@@ -206,6 +230,7 @@ internal static class Previews
             _air.name = Visuals.ShipName;
             _air.gameObject.SetActive(true);
             _air.ColoredPaper.CopyFrom(_ship.ColoredPaper);
+            Armour.Of(_air, view.Data.Owner);
             _air.gameObject.SetActive(false);
         }
         var wanted = air ? _air : _ship;
@@ -228,10 +253,10 @@ static class PlanHook
         Landing.Airship = Landing.Planning = Landing.Prefab = false;
         Plugin.Try("plan", () => Landing.Airship = Landing.Prefab = Landing.IsMooring(attacker.Owner.Island, plan.sourceDock.value));
     }
-    static void Postfix(CombatInterface __instance, (bool, bool, bool) __state)
+    static void Postfix(CombatInterface __instance, CombatData attacker, (bool, bool, bool) __state)
     {
+        Plugin.Try("planned look", () => { var all = __instance.shipPreviews; for (int i = 0; i < all.Count; i++) { Previews.Lift(all[i]); if (Landing.Prefab && i == all.Count - 1) Armour.Of(all[i], attacker.Owner); } });
         (Landing.Airship, Landing.Planning, Landing.Prefab) = __state;
-        Plugin.Try("planned look", () => { var all = __instance.shipPreviews; for (int i = 0; i < all.Count; i++) Previews.Lift(all[i]); });
     }
 }
 
