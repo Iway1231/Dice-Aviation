@@ -15,7 +15,7 @@ internal static class Content
     public const BuildingTypeName Mooring = (BuildingTypeName)24;
     public const TechnologyName Research = (TechnologyName)22;
     public const TechnologyName Plating = (TechnologyName)23;
-    public const int Books = 60, PlatingBooks = 80;
+    public const int Books = 100, PlatingBooks = 80;
 
     public static BuildingTypes Types;
     public static ShipCapacityTechnology Armour;
@@ -35,7 +35,7 @@ internal static class Content
             localPositionsInWater = new Il2CppStructArray<int2>(0),
             heightOverrides = new Il2CppStructArray<BuildingType.HeightOverride>(0),
             visualPrefab = like.visualPrefab,
-            cost = new ResourceAmount { wood = 6, stone = 3, gold = 3, hammer = 1 },
+            cost = new ResourceAmount { wood = 8, stone = 5, gold = 5, hammer = 1 },
             tier = 3,
             bulkSize = 1,
             health = 40,
@@ -256,7 +256,8 @@ static class TextHook
         ["technology.23.name"] = ("Броньовані дирижаблі", "Armoured airships"),
         ["technology.23.description"] = ("Міцність дирижаблів зростає зі 120 до 180. Від стріл гине не більше чверті десанту замість половини.",
             "Airships get 180 health instead of 120. Arrows fell at most a quarter of the landing party instead of a half."),
-        ["technology.22.description"] = ("Дозволяє будувати причал дирижаблів.", "Allows building the airship mooring."),
+        ["technology.22.description"] = ("Дозволяє будувати причал дирижаблів. Вежі стріляють по них завжди, а воїни лише тоді, коли є стрілецький тир.",
+            "Allows building the airship mooring. Towers always shoot at airships, soldiers only if there is an archery range."),
     };
 
     [HarmonyPriority(Priority.First)]

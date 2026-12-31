@@ -23,12 +23,15 @@ internal sealed class Flight
     bool _hovers, _started;
     float _height, _begun;                 // airships that fly together keep to different heights
     float _spin, _phase;
+    ShipVisual _ship;
     Transform _propeller, _ramp;
+    float[] _way;                          // the part of the way covered, by time; empty for an even flight
     float _wait, _open;                    // seconds on the ground before take-off; the ramp's angle
 
     public static void Begin(ShipVisual ship, Vector3 destination, Vector3 forward, bool home)
     {
         if (!All.TryGetValue(ship.Pointer, out var f) || f._propeller == null) All[ship.Pointer] = f = new Flight { _propeller = Find(ship.transform, PropellerName), _ramp = Find(ship.transform, RampName) };
+        f._ship = ship;
         var t = ship.transform;
         f._fromTurn = t.rotation;
         f._toTurn = Quaternion.LookRotation(forward, Vector3.up);
@@ -39,6 +42,7 @@ internal sealed class Flight
         f._rest = destination;
         f._hovers = !home;
         f._started = false;
+        f._way = null;
         f._begun = Time.time;
         int lane = 0;
         foreach (var other in All.Values) if (other != f && Time.time - other._begun < 3f) lane++;
@@ -67,6 +71,71 @@ internal sealed class Flight
     {
         foreach (var t in root.GetComponentsInChildren<Transform>(true)) if (t.name == name) return t;
         return null;
+    }
+
+    // Airships that stand on somebody's island now, also while the soldiers come back on board.
+    public static readonly List<ShipVisual> Standing = new();
+    static int _counted = -1;
+    public static List<ShipVisual> OnGround()
+    {
+        if (_counted == Time.frameCount) return Standing;
+        _counted = Time.frameCount;
+        Standing.Clear();
+        foreach (var f in All.Values)
+        {
+            if (f._ship == null || f._ship.hideParent == null || !f._ship.hideParent.activeSelf) continue;
+            bool flying = Raw.Bool(f._ship.Pointer, 0x90);
+            if (f._hovers ? !flying && f._started : flying && f._wait > 0f && (Time.time - Raw.Float(f._ship.Pointer, 0xa8) < f._wait || f.Low())) Standing.Add(f._ship);
+        }
+        return Standing;
+    }
+
+    // Just off the ground: nobody can walk below it yet.
+    bool Low() => Part() < 0.5f && _ship.transform.position.y < _from.y + 1.3f;
+    float Part() { float start = Raw.Float(_ship.Pointer, 0xa8), end = Raw.Float(_ship.Pointer, 0xac); return (Time.time - start - _wait) / Mathf.Max(0.1f, end - start - _wait); }
+
+    // Straight-line way left to the landing place, seen from above.
+    public static float Left(ShipVisual ship)
+    {
+        if (!All.TryGetValue(ship.Pointer, out var f)) return 0f;
+        var d = ship.transform.TransformPoint(Middle) - f._to; d.y = 0f;
+        return d.magnitude;
+    }
+
+    public const float Leaving = 0.14f, Arrival = 0.88f; // when the way over the ground starts and ends, as parts of the flight
+
+    // Where the island begins (part of the way) and how many seconds the airship may take over it.
+    static readonly Dictionary<IntPtr, (float shore, float seconds)> Shores = new();
+    public static void Shore(ShipVisual ship, float shore, float seconds) => Shores[ship.Pointer] = (shore, seconds);
+
+    // Fast over the sea, slow over the island, with soft changes: two speeds chosen so that the shore is passed in time.
+    static float[] Course(float shore, float seconds, float duration)
+    {
+        const int n = 200;
+        float knee = Mathf.Clamp(Arrival - seconds / duration, 0.34f, 0.8f);
+        var sea = new float[n + 1]; var land = new float[n + 1];
+        for (int i = 1; i <= n; i++)
+        {
+            float t = (i - 0.5f) / n, on = Smooth(t, Leaving, Leaving + 0.16f) * (1f - Smooth(t, Arrival - 0.12f, Arrival)), slow = Smooth(t, knee - 0.07f, knee + 0.07f);
+            sea[i] = sea[i - 1] + on * (1f - slow) / n;
+            land[i] = land[i - 1] + on * slow / n;
+        }
+        int k = Mathf.RoundToInt(knee * n);
+        float det = sea[k] * land[n] - land[k] * sea[n];
+        if (Mathf.Abs(det) < 1e-6f) return null;
+        float fast = (shore * land[n] - land[k]) / det, gentle = (sea[k] - shore * sea[n]) / det;
+        if (gentle <= 0f || fast <= gentle) return null; // hardly any sea on the way
+        var way = new float[n + 1];
+        for (int i = 0; i <= n; i++) way[i] = fast * sea[i] + gentle * land[i];
+        return way;
+    }
+
+    float Along(float t)
+    {
+        if (_way == null || _way.Length == 0) return Travel(t, Leaving, Arrival);
+        float at = Mathf.Clamp01(t) * (_way.Length - 1);
+        int i = Mathf.Min((int)at, _way.Length - 2);
+        return Mathf.Lerp(_way[i], _way[i + 1], at - i);
     }
 
     static float Smooth(float t, float from, float to)
@@ -99,6 +168,8 @@ internal sealed class Flight
             float start = Raw.Float(p, 0xa8), end = Raw.Float(p, 0xac);
             float left = Time.time - start - f._wait;
             float t = Mathf.Clamp01(left / Mathf.Max(0.1f, end - start - f._wait));
+            if (f._way == null)
+                f._way = f._hovers && Shores.TryGetValue(p, out var s) ? Course(s.shore, s.seconds, Mathf.Max(0.1f, end - start)) ?? Array.Empty<float>() : Array.Empty<float>();
             f.Place(ship.transform, t, now); // also while waiting, or the game would already pull it along
             leaves = f._wait > 0f && left > -0.7f;
             open = f._wait > 0f ? left < -0.7f : t > 0.9f;
@@ -115,10 +186,10 @@ internal sealed class Flight
     void Place(Transform ship, float t, float now)
     {
         float up = Smooth(t, 0f, 0.26f) * (1f - Smooth(t, 0.74f, 1f));
-        float way = Travel(t, 0.14f, 0.88f);
+        float way = Along(t);
         // Faster means nose down, braking means nose up; seen as the change of speed.
         const float d = 0.02f;
-        float push = (Travel(t + d, 0.14f, 0.88f) - 2f * way + Travel(t - d, 0.14f, 0.88f)) / (d * d);
+        float push = (Along(t + d) - 2f * way + Along(t - d)) / (d * d);
         float free = Mathf.Clamp01(Mathf.Min(t, 1f - t) / 0.12f); // no swaying at the mooring and on the ground
 
         var turn = Quaternion.Slerp(_fromTurn, _course, Smooth(t, 0.1f, 0.34f));

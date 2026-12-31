@@ -7,28 +7,33 @@ using Il2CppInterop.Runtime.InteropTypes.Arrays;
 
 namespace Aviation;
 
-// The game gives every crossing 5 seconds and then starts the fight. An airship needs longer, so where one lands
+// The game gives every crossing 5 seconds and then starts the fight. An airship needs longer, the more the further inland it
+// goes: it is fast over the sea and slow over the island. So where one lands
 // the crossing, the wait and the fight's clock are all moved by the same time. Everybody has the same list of
 // landings, so the move is the same on every computer.
 internal static class Pace
 {
-    public const float Extra = 2.5f, Return = 1.4f, Boarding = 2.6f; // seconds for the soldiers to come back on board
-    static readonly HashSet<IntPtr> Slow = new();
+    public const float Return = 1.4f, Boarding = 2.6f; // seconds for the soldiers to come back on board
+    const float TilesPerSecond = 3.2f, Shortest = 1.6f, Longest = 5f;
+    static readonly Dictionary<IntPtr, float> Slow = new();
+
+    // Seconds an airship spends over the island, by the way it flies there.
+    public static float Over(float inland) => Math.Clamp(inland / TilesPerSecond, Shortest, Longest);
+
+    // Seconds for the take-off and the way over the sea.
+    static float Sea(float tiles) => Math.Clamp(1.8f + tiles / 22f, 3f, 5.5f);
 
     public static void Set(CombatData data, Il2CppReferenceArray<Deployment> deployments)
     {
         Slow.Remove(data.Pointer);
-        var defender = data.Island.Owner;
-        for (int i = 0; i < deployments.Length; i++)
-        {
-            var owner = deployments[i].Owner;
-            if (owner == null || owner.Pointer == defender.Pointer || !Landing.IsMooring(owner.Island, deployments[i].SourceBuilding.value)) continue;
-            Slow.Add(data.Pointer);
-            return;
-        }
+        var all = new List<Deployment>();
+        for (int i = 0; i < deployments.Length; i++) all.Add(deployments[i]);
+        float longest = 0f;
+        foreach (var r in Counter.Plan(data.Island, all)) longest = Math.Max(longest, Sea(r.Shore / 16f) + Over(r.Inland));
+        if (longest > 0f) Slow[data.Pointer] = Math.Max(0.1f, longest / Flight.Arrival - 5f); // the longest flight sets the time for all
     }
 
-    public static float For(CombatData data) => data != null && Slow.Contains(data.Pointer) ? Extra : 0f;
+    public static float For(CombatData data) => data != null && Slow.TryGetValue(data.Pointer, out float extra) ? extra : 0f;
 }
 
 [HarmonyPatch(typeof(CombatData), nameof(CombatData.DoPrepareCombat))]

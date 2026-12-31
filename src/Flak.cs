@@ -16,7 +16,7 @@ internal static class Flak
 
     sealed class Shot
     {
-        public Vector3 From, Last; public float Range, Launch = -1f; public Transform Arrow;
+        public Vector3 From, Last; public float Remain, Launch = -1f; public Transform Arrow;
     }
 
     sealed class Target
@@ -44,9 +44,10 @@ internal static class Flak
             if (ship == null || !Visuals.IsAirship(ship)) continue;
             Downed.Remove(ship.Pointer);
             Armour.Of(ship, d.Owner);
+            Flight.Shore(ship, r.Shore / (float)r.Length, Pace.Over(r.Inland));
             var target = new Target { Ship = ship, Deployment = d.Pointer, Troops = r.Troops, Falls = r.Down, Health = r.Health, Full = r.Health, Keep = r.Troops - r.Most, Until = Time.time + 40f };
             foreach (var g in r.Hits)
-                target.Shots.Add(new Shot { Range = g.Range / 16f, From = island.grid.transform.TransformPoint(new Vector3(g.X / 16f, Mathf.Max(1f, g.Height), g.Y / 16f)) });
+                target.Shots.Add(new Shot { Remain = g.Remain / 16f, From = island.grid.transform.TransformPoint(new Vector3(g.X / 16f, Mathf.Max(1f, g.Height), g.Y / 16f)) });
             if (target.Shots.Count > 0) Targets.Add(target);
         }
     }
@@ -78,15 +79,15 @@ internal static class Flak
     {
         var ship = t.Ship.transform;
         var aim = ship.TransformPoint(new Vector3(-0.5f, 0.6f, 0.2f));
-        for (int i = t.Shots.Count - 1; i >= 0; i--)
+        float left = Flight.Left(t.Ship);
+        for (int i = 0; i < t.Shots.Count; i++) // in the order of the flight
         {
             var s = t.Shots[i];
             if (s.Launch < 0f)
             {
-                float dx = aim.x - s.From.x, dz = aim.z - s.From.z;
-                bool near = dx * dx + dz * dz <= s.Range * s.Range && part > 0.15f;
-                if (Time.time < t.Next || !near && part < 0.78f || part > 0.92f) continue;
-                t.Next = Time.time + 0.11f;
+                bool near = left <= s.Remain && part > 0.12f;
+                if (Time.time < t.Next || !near && part < 0.78f || part > 0.92f) break;
+                t.Next = Time.time + (part < 0.78f ? 0.11f : 0.03f); // the last arrows are off before it touches the ground
                 s.Launch = Time.time;
                 s.Last = s.From;
                 if (Visuals.Arrow != null)
@@ -101,7 +102,7 @@ internal static class Flak
             if (f >= 1f)
             {
                 if (s.Arrow != null) UnityEngine.Object.Destroy(s.Arrow.gameObject);
-                t.Shots.RemoveAt(i);
+                t.Shots.RemoveAt(i--);
                 t.Health -= Counter.Damage;
                 if (t.Ship.unitVisuals.Count > t.Keep) Drop(t, aim - s.From);
                 Debris.Puff("fire", aim, 0.35f, 0.25f);
@@ -150,6 +151,9 @@ internal static class Flak
 
     static void End(int i)
     {
+        int late = 0;
+        foreach (var s in Targets[i].Shots) if (s.Launch < 0f) late++;
+        if (late > 0 && !Targets[i].Falls) Plugin.L.LogInfo($"{late} arrows did not leave in time.");
         foreach (var s in Targets[i].Shots) if (s.Arrow != null) UnityEngine.Object.Destroy(s.Arrow.gameObject);
         Targets.RemoveAt(i);
     }

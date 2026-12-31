@@ -46,7 +46,7 @@ internal static class Crew
     {
         int n = 0;
         foreach (var m in Men.Values) if (m.Ship.Pointer == ship.Pointer && !m.Home) n++;
-        var at = ship.transform.InverseTransformPoint(unit.transform.position);
+        var at = Place(n); // not where the game has him now: that is a place for its own ships, beside the gondola or below it
         Men[unit.Pointer] = new Soldier { Ship = ship, Unit = unit, At = at, Seat = at, Zone = Zone.Deck, Start = Time.time + n * Gap, Fresh = true };
     }
 
@@ -54,6 +54,7 @@ internal static class Crew
     public static void Renewed(UnitVisual unit)
     {
         Gone.Remove(unit.Pointer);
+        Guests.Remove(unit.Pointer);
         if (!Men.TryGetValue(unit.Pointer, out var m)) return;
         if (m.Fresh) m.Fresh = false; else Men.Remove(unit.Pointer);
     }
@@ -78,6 +79,7 @@ internal static class Crew
     {
         if (unit == null) return;
         Men.Remove(unit.Pointer);
+        Guests.Remove(unit.Pointer);
         Gone.Add(unit.Pointer);
         unit.transform.position = new Vector3(0, -60f, 0);
     }
@@ -86,7 +88,9 @@ internal static class Crew
     // After the game has placed the soldier for this frame.
     public static void InFight(UnitVisual unit)
     {
-        if (Men.Count == 0 || !Men.TryGetValue(unit.Pointer, out var m) || m.Home) return;
+        Men.TryGetValue(unit.Pointer, out var m);
+        if (m == null || m.Zone == Zone.Free) KeepOut(unit, m?.Ship);
+        if (m == null || m.Home) return;
         if (m.Ship == null) { Men.Remove(unit.Pointer); return; }
         var real = m.Ship.transform.InverseTransformPoint(unit.transform.position); real.y = 0f;
         bool under = real.x > -1.24f && real.x < 0.24f && real.z > -1.24f && real.z < 1.24f; // the next free tile's middle is at 0.25
@@ -94,10 +98,56 @@ internal static class Crew
         {
             m.At = real;
             if (!under) return;
+            m.At = Beside(real, real);
             m.Zone = Zone.Ground;
         }
         Move(m, under, real);
         if (m.Zone != Zone.Free) Show(m);
+        if (m.Zone == Zone.Ground) KeepOut(unit, m.Ship); // another airship may stand in his way
+    }
+
+    // Everybody else, defenders and the crews of other airships: the ground under an airship is free ground for the game, so
+    // they are shown beside the gondola instead of inside it, and walk around it.
+    sealed class Guest { public ShipVisual Ship; public Vector3 At; }
+    static readonly Dictionary<IntPtr, Guest> Guests = new();
+
+    static void KeepOut(UnitVisual unit, ShipVisual own)
+    {
+        var ships = Flight.OnGround();
+        if (ships.Count == 0) { if (Guests.Count > 0) Guests.Clear(); return; }
+        var place = unit.transform.position;
+        if (!Guests.TryGetValue(unit.Pointer, out var g))
+        {
+            foreach (var ship in ships)
+            {
+                if (own != null && own.Pointer == ship.Pointer) continue;
+                var p = ship.transform.InverseTransformPoint(place); p.y = 0f;
+                if (!Inside(p)) continue;
+                Guests[unit.Pointer] = g = new Guest { Ship = ship, At = Beside(p, p) };
+                break;
+            }
+            if (g == null) return;
+        }
+        if (g.Ship == null || !ships.Exists(s => s.Pointer == g.Ship.Pointer)) { Guests.Remove(unit.Pointer); return; }
+        var real = g.Ship.transform.InverseTransformPoint(place); real.y = 0f;
+        bool inside = Inside(real);
+        var goal = inside ? Beside(real, g.At) : real;
+        float step = Mathf.Max(Speed, (goal - g.At).magnitude * 4f) * Time.deltaTime;
+        g.At = Vector3.MoveTowards(g.At, Around(g.At, goal, 2, out _), step);
+        if (!inside && (g.At - goal).sqrMagnitude < 1e-4f) { Guests.Remove(unit.Pointer); return; }
+        var shown = g.Ship.transform.TransformPoint(g.At);
+        unit.transform.position = new Vector3(shown.x, place.y, shown.z);
+    }
+
+    static bool Inside(Vector3 p) => p.x > -1.2f && p.x < 0.2f && p.z > -1.25f && p.z < 1.25f;
+
+    // The nearest place next to the gondola; one that is near where he is shown already is preferred.
+    static Vector3 Beside(Vector3 p, Vector3 shown)
+    {
+        var left = new Vector3(-1.32f, 0f, p.z); var right = new Vector3(0.32f, 0f, p.z); var stern = new Vector3(p.x, 0f, -1.42f);
+        float Cost(Vector3 q) => (q - p).magnitude + 0.6f * (q - shown).magnitude;
+        var best = Cost(left) < Cost(right) ? left : right;
+        return Cost(stern) < Cost(best) ? stern : best;
     }
 
     // On the way home the game no longer moves them; this runs with the ship.
@@ -118,7 +168,11 @@ internal static class Crew
                 m.Unit.animator.SetBool(UnitVisual.animatorMove, false);
                 Finished.Add(key);
             }
-            else Show(m);
+            else
+            {
+                Show(m);
+                if (m.Zone == Zone.Ground) KeepOut(m.Unit, m.Ship);
+            }
         }
         foreach (var key in Finished) Men.Remove(key);
     }
